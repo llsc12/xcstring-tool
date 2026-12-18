@@ -105,7 +105,7 @@ class FileLoadingModel {
     // save file then reset view model
     do {
       if let file, save, let localizationFile {
-        let data = try encoder.encode(localizationFile)
+        let data = try encodeForXcode(localizationFile)
         try data.write(to: file)
       }
     } catch {
@@ -113,6 +113,33 @@ class FileLoadingModel {
     }
     self.localizationFile = nil
     self.file = nil
+  }
+
+  func encodeForXcode(_ file: LocalizationFile) throws -> Data {
+    func json(_ value: some Encodable) throws -> String {
+      String(decoding: try encoder.encode(value), as: UTF8.self)
+    }
+    let sorted = file.strings.sorted {
+      $0.key.localizedStandardCompare($1.key) == .orderedAscending
+    }
+    let entries = try sorted.map { key, stringSet in
+      let value = try json(stringSet)
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .map { $0.isEmpty ? "" : "    " + $0 }
+        .joined(separator: "\n")
+      return "    \(try json(key)) : " + value.dropFirst(4)
+    }
+    let strings =
+      entries.isEmpty ? "{\n\n  }" : "{\n\(entries.joined(separator: ",\n"))\n  }"
+    return Data(
+      """
+      {
+        "sourceLanguage" : \(try json(file.sourceLanguage)),
+        "strings" : \(strings),
+        "version" : \(try json(file.version))
+      }
+      """.utf8
+    )
   }
 }
 
