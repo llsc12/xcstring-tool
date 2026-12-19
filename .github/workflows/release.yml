@@ -1,0 +1,69 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version Tag
+        required: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - name: macos
+            os: macos-latest
+          - name: linux-x86_64
+            os: ubuntu-latest
+            container: swift:6.4
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            container: swift:6.4
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stamp version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sed -i.bak "s/^let _version = .*/let _version = \"${VERSION#v}\"/" Sources/App/main.swift
+
+      - name: Build macOS
+        if: matrix.name == 'macos'
+        run: |
+          swift build -c release --arch arm64 --arch x86_64
+          cp .build/apple/Products/Release/xcstring-tool xcstring-tool-${{ matrix.name }}
+
+      - name: Build Linux
+        if: matrix.name != 'macos'
+        run: |
+          swift build -c release --static-swift-stdlib
+          cp .build/release/xcstring-tool xcstring-tool-${{ matrix.name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcstring-tool-${{ matrix.name }}
+          path: xcstring-tool-${{ matrix.name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "$VERSION" xcstring-tool-* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --draft
